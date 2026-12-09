@@ -6,12 +6,35 @@ import MenuCard from "./MenuCard";
 // 타입 가져오기
 import type { CartItem, Menu } from "./types";
 // Hook 가져오기
-import { use, useState } from "react";
+import { useState, useEffect } from "react";
+// 폼 제출(Form Submit)용 이벤트
+import type { SubmitEvent } from "react";
+
+const KANT_CART = "kant-cart";
 
 function App() {
   // 장바구니 상태 변경 (처음에 빈 배열)
   // const [T변수, setMethod] useState<T>(초기값);
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    // 로컬 스토리지에서 데이터 로딩
+    const savedCart = localStorage.getItem(KANT_CART);
+    return savedCart ? JSON.parse(savedCart) : [];
+  });
+
+  // 카트의 내용이 변경될떄마다 특정작업을 호출
+  // useEffect (함수, 배열);
+  useEffect(() => {
+    try {
+      // 배열 -> JSON 문자열로 변경후 저장
+      localStorage.setItem(KANT_CART, JSON.stringify(cart));
+    } catch (error) {
+      // 오류 발생 여부학인
+      console.warn("저장 실패", error);
+    } finally {
+      // 반드시 정리하고 나가야하는 로직
+      // 로직 2
+    }
+  }, [cart]);
 
   function addMenu(menu: Menu) {
     setCart((prev) => {
@@ -63,15 +86,77 @@ function App() {
   //   0,
   // );
 
-  // 합계 계산 for
-  let total: number = 0;
   // for (const item of cart) {
   //   total = total + item.menu.price * item.quantity;
   // }
 
+  // 합계 계산 for
+  let total: number = 0;
   for (let i: number = 0; i < cart.length; i++) {
     const item: CartItem = cart[i];
     total = total + item.menu.price * item.quantity;
+  }
+
+  // 서버로 부터 메뉴 로딩
+  const [remoteMenus, setRemoteMenus] = useState<Menu[]>([]);
+  // 로딩 진행 상태
+  const [loading, setLoading] = useState(true);
+  // 오류 메세지 상태
+  const [error, setError] = useState("");
+
+  // 화면 처음 랜더링 될떄 실행
+  useEffect(() => {
+    // 메뉴를 불러오는 로직 : 비동기 함수 (async / await)
+    async function load() {
+      try {
+        // 파이썬 서버에 menus.json 요청
+        const res = await fetch("/api/menus.json", { cache: "no-store" });
+        // 응답 코드 코드 200이 아닌지 확인
+        if (!res.ok) throw new Error(`메뉴 요청 실패 (${res.status})`);
+        // 응답 JSON 객체 배열로 변환
+        const data: Menu[] = await res.json();
+        setRemoteMenus(data);
+      } catch (e) {
+        // 요류 메세지 출력
+        setError(e instanceof Error ? e.message : "알수없는 오류");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // 함수 실행
+    load();
+  }, []);
+
+  // ============================================================================
+  // 검색어 상태 정의
+  const [query, setQuery] = useState("");
+  // 검색어가 포함된 메뉴만 필터링처리
+  const filtered = remoteMenus.filter((menu) =>
+    menu.name.includes(query.trim()),
+  );
+  // ============================================================================
+  // 주문 가능
+  // 주문자 이름 상태 정의
+  const [customer, setCustomer] = useState("");
+
+  // 주문 폼 제출 처리
+  function submitOrder(e: SubmitEvent<HTMLFormElement>) {
+    // 화면 갱신 동작 금지
+    e.preventDefault();
+    // 이름이 입력하지 않았거나, 장바구니(cart)가 비어있는 경우
+    // if (!customer.trim() || cart.length === 0) return;
+    if (cart.length === 0) {
+      alert("장바구니가 비었습니다");
+      return;
+    }
+
+    // 장바구니 비우기
+    setCart([]);
+
+    // TODO: 백앤드 서버에 데이터 전송
+    // 확인 메세지 출력
+    alert(`${customer}님, 주문이 완료되었습니다.`);
   }
 
   return (
@@ -90,10 +175,22 @@ function App() {
       <main className="mx-auto grid max-w-5xl gap-6 p-6 lg:grid-cols-3">
         {/* 왼쪽 2칸: 메뉴 영역 (검색창·로딩 문구는 나중에 section 위에 들어옵니다) */}
         <div className="lg:col-span-2">
+          {/* 검색창: 입력값을 query 상태에 연결 */}
+          <input
+            className="mb-4 border rounded-xl border-stone-300 p-1 w-full"
+            placeholder="메뉴 검색"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+
+          {/* 데이터 로딩 여부 표시 */}
+          {loading && <p>불러오는중 ...</p>}
+          {error && <p>{error}</p>}
+
           {/* 메뉴 카드 목록: 작은 화면 1열, sm(640px~) 2열 */}
           <section className="grid gap-4 sm:grid-cols-2">
             {/* 메뉴 카드 1장 */}
-            {menus.map((menu) => (
+            {filtered.map((menu) => (
               <MenuCard key={menu.id} menu={menu} onAdd={addMenu} />
             ))}
           </section>
@@ -115,6 +212,22 @@ function App() {
           <p className="mt-2 font-bold pt-4 border-t">
             합계: {total.toLocaleString()}원
           </p>
+
+          <form onSubmit={submitOrder}>
+            <input
+              className="border rounded border-stone-500 p-2 flex-1 min-w-0"
+              placeholder="이름"
+              required
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+            />
+            <button
+              disabled={cart.length === 0}
+              className="rounded-lg bg-blue-400 px-3 py-2 m-1 disabled:opacity-60"
+            >
+              주문 확인
+            </button>
+          </form>
         </aside>
       </main>
     </div>
@@ -122,3 +235,9 @@ function App() {
 }
 
 export default App;
+
+/**
+ * 1. 이름, 주문하기 버튼 CSS 적용
+ * 2. 장바구니 비어있는경우 메시지 출력(팝업)
+ * 3. 주문완료후 장바구니 비우기
+ */

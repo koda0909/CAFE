@@ -1,110 +1,27 @@
-// 메뉴 데이터 가져오기
-// import { it } from "node:test";
-import { menus } from "./data";
-// 메뉴 카드 컴포넌트
-import MenuCard from "./MenuCard";
-// 타입 가져오기
-import type { CartItem, Menu } from "./types";
-// Hook 가져오기
 import { useState, useEffect } from "react";
-// 폼 제출(Form Submit)용 이벤트
+// 폼 제출(Form Submit)용 이벤트 타입
 import type { SubmitEvent } from "react";
-
-const KANT_CART = "kant-cart";
+// 메뉴 카드 컴포넌트
+import MenuCard from "./components/MenuCard";
+// 타입 가져오기
+import type { Menu } from "./lib/cafeTypes";
+// 커스텀 Hook
+import { useCart } from "./hooks/useCart";
+import { menus } from "./data/menus";
+import { CustomerInfo } from "./components/CustomerInfo";
 
 function App() {
-  // 장바구니 상태 변경 (처음에 빈 배열)
-  // const [T변수, setMethod] useState<T>(초기값);
-  const [cart, setCart] = useState<CartItem[]>(() => {
-    // 로컬 스토리지에서 데이터 로딩
-    const savedCart = localStorage.getItem(KANT_CART);
-    return savedCart ? JSON.parse(savedCart) : [];
-  });
+  const { cart, addMenu, total, clearCart } = useCart();
 
-  // 카트의 내용이 변경될떄마다 특정작업을 호출
-  // useEffect (함수, 배열);
-  useEffect(() => {
-    try {
-      // 배열 -> JSON 문자열로 변경후 저장
-      localStorage.setItem(KANT_CART, JSON.stringify(cart));
-    } catch (error) {
-      // 오류 발생 여부학인
-      console.warn("저장 실패", error);
-    } finally {
-      // 반드시 정리하고 나가야하는 로직
-      // 로직 2
-    }
-  }, [cart]);
-
-  function addMenu(menu: Menu) {
-    setCart((prev) => {
-      // 결과값을 저장할 별도의 배열 선언 (prev 건드리지 않는다)
-      const next: CartItem[] = [];
-      // 이미 담긴 메뉴인지 여부
-      let found = false;
-
-      // 기존 장바구니에서 하나씩 꺼내서 새 배열에 옮김
-      for (const item of prev) {
-        if (item.menu.id === menu.id) {
-          // 같은 메뉴인 경우 quantity +1
-          next.push({ menu: item.menu, quantity: item.quantity + 1 });
-          found = true;
-        } else {
-          next.push(item);
-        }
-      }
-      // for 끝까지 순회한 후 검색값이 없으면 found === false
-      if (!found) {
-        next.push({ menu: menu, quantity: 1 });
-      }
-
-      return next;
-    });
-  }
-
-  // MenuCard의 onAdd 함수 (이벤트) 호출되면 자동으로 호출할 함수
-  // 메뉴담기 : 이전에 담기 메뉴가 있으면 수량 +1, 없으면 새로추가
-  // function addMenu(menu: Menu) {
-  //   setCart((prev) => {
-  //     // 이전에 담긴 메뉴가 있는지 확인
-  //     const exists = prev.some((item) => item.menu.id == menu.id);
-  //     if (exists) {
-  //       return prev.map((item) =>
-  //         item.menu.id === menu.id
-  //           ? { ...item, quantity: item.quantity + 1 }
-  //           : item,
-  //       );
-  //     }
-  //     // 처음 담은 메뉴
-  //     return [...prev, { menu, quantity: 1 }];
-  //   });
-  // }
-
-  // 합계 금액 계산
-  // const total = cart.reduce(
-  //   (sum, item) => sum + item.menu.price * item.quantity,
-  //   0,
-  // );
-
-  // for (const item of cart) {
-  //   total = total + item.menu.price * item.quantity;
-  // }
-
-  // 합계 계산 for
-  let total: number = 0;
-  for (let i: number = 0; i < cart.length; i++) {
-    const item: CartItem = cart[i];
-    total = total + item.menu.price * item.quantity;
-  }
-
+  // =======================================
   // 서버로 부터 메뉴 로딩
   const [remoteMenus, setRemoteMenus] = useState<Menu[]>([]);
   // 로딩 진행 상태
   const [loading, setLoading] = useState(true);
-  // 오류 메세지 상태
+  // 오류 메시지 상태
   const [error, setError] = useState("");
 
-  // 화면 처음 랜더링 될떄 실행
+  // 화면 처음 랜더링 될 때 실행
   useEffect(() => {
     // 메뉴를 불러오는 로직 : 비동기 함수 (async / await)
     async function load() {
@@ -117,8 +34,9 @@ function App() {
         const data: Menu[] = await res.json();
         setRemoteMenus(data);
       } catch (e) {
-        // 요류 메세지 출력
-        setError(e instanceof Error ? e.message : "알수없는 오류");
+        setRemoteMenus(menus);
+        // 오류 메시지 출력
+        setError(e instanceof Error ? e.message : "알 수 없는 오류");
       } finally {
         setLoading(false);
       }
@@ -128,15 +46,16 @@ function App() {
     load();
   }, []);
 
-  // ============================================================================
+  // ===========================================
   // 검색어 상태 정의
   const [query, setQuery] = useState("");
-  // 검색어가 포함된 메뉴만 필터링처리
+  // 검색어가 포함된 메뉴만 필터링 처리
   const filtered = remoteMenus.filter((menu) =>
     menu.name.includes(query.trim()),
   );
-  // ============================================================================
-  // 주문 가능
+
+  // ===========================================
+  // 주문 기능
   // 주문자 이름 상태 정의
   const [customer, setCustomer] = useState("");
 
@@ -147,15 +66,15 @@ function App() {
     // 이름이 입력하지 않았거나, 장바구니(cart)가 비어있는 경우
     // if (!customer.trim() || cart.length === 0) return;
     if (cart.length === 0) {
-      alert("장바구니가 비었습니다");
+      alert("장바구니가 비었습니다.");
       return;
     }
 
     // 장바구니 비우기
-    setCart([]);
+    clearCart();
 
     // TODO: 백앤드 서버에 데이터 전송
-    // 확인 메세지 출력
+    // 확인 메시지 출력
     alert(`${customer}님, 주문이 완료되었습니다.`);
   }
 
@@ -169,6 +88,9 @@ function App() {
           </p>
           <h1 className="text-2xl font-bold">오늘의 메뉴</h1>
         </div>
+        <div>
+          <CustomerInfo />
+        </div>
       </header>
 
       {/* 본문: 큰 화면(lg)에서는 3칸 그리드 */}
@@ -177,21 +99,21 @@ function App() {
         <div className="lg:col-span-2">
           {/* 검색창: 입력값을 query 상태에 연결 */}
           <input
-            className="mb-4 border rounded-xl border-stone-300 p-1 w-full"
+            className="mb-4 border rounded border-stone-300 p-1 w-full"
             placeholder="메뉴 검색"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
 
           {/* 데이터 로딩 여부 표시 */}
-          {loading && <p>불러오는중 ...</p>}
+          {loading && <p>불러오는 중 ...</p>}
           {error && <p>{error}</p>}
 
           {/* 메뉴 카드 목록: 작은 화면 1열, sm(640px~) 2열 */}
           <section className="grid gap-4 sm:grid-cols-2">
             {/* 메뉴 카드 1장 */}
-            {filtered.map((menu) => (
-              <MenuCard key={menu.id} menu={menu} onAdd={addMenu} />
+            {filtered.map((menu, i) => (
+              <MenuCard key={i} menu={menu} onAdd={addMenu} />
             ))}
           </section>
         </div>
@@ -200,18 +122,26 @@ function App() {
         <aside className="h-fit rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold">장바구니</h2>
 
-          {/* 비어있을경우 안내문구*/}
-          {cart.length == 0 && <p>장바구니가 비어있습니다.</p>}
+          {/* 비어있을 경우 안내문구 */}
+          {cart.length === 0 && <p>장바구니가 비어있습니다.</p>}
           {cart.map((item) => (
             <p key={item.menu.id}>
-              {item.menu.name} X {item.quantity}
+              {item.menu.name} x {item.quantity}
             </p>
           ))}
 
-          {/* 합계금액*/}
+          {/* 합계 금액 */}
           <p className="mt-2 font-bold pt-4 border-t">
             합계: {total.toLocaleString()}원
           </p>
+          {/* 장바구니 비우기 */}
+          <button
+            onClick={clearCart}
+            disabled={cart.length === 0}
+            className="cursor-pointer mt-3 text-stone-500 underline disabled:opacity-40"
+          >
+            장바구니 비우기
+          </button>
 
           <form onSubmit={submitOrder}>
             <input
@@ -238,6 +168,6 @@ export default App;
 
 /**
  * 1. 이름, 주문하기 버튼 CSS 적용
- * 2. 장바구니 비어있는경우 메시지 출력(팝업)
- * 3. 주문완료후 장바구니 비우기
+ * 2. 장바구니 비어있는 경우 메시지 출력 (팝업)
+ * 3. 주문완료 후 장바구니 비우기
  */
